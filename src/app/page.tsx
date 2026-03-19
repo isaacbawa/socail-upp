@@ -1,10 +1,14 @@
 import Link from 'next/link';
+import Image from 'next/image';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
+import { Badge } from '@/components/ui/badge';
 import { ArrowRight, Video, Users, BarChart3, ShieldCheck, Play } from 'lucide-react';
-import Image from 'next/image';
+import { PlaceHolderImages } from '@/lib/placeholder-images';
 
 export default function Home() {
+  const heroImage = PlaceHolderImages.find(img => img.id === 'campaign-1') || PlaceHolderImages[0];
+
   return (
     <div className="flex flex-col min-h-screen">
       {/* Header */}
@@ -36,7 +40,7 @@ export default function Home() {
         
         <div className="max-w-7xl mx-auto px-6 grid grid-cols-1 lg:grid-cols-2 gap-16 items-center">
           <div className="space-y-8">
-            <Badge className="bg-[#19B0DD]/10 text-[#19B0DD] border-[#19B0DD]/30 px-4 py-1 text-sm rounded-full">
+            <Badge variant="secondary" className="bg-[#19B0DD]/10 text-[#19B0DD] border-[#19B0DD]/30 px-4 py-1 text-sm rounded-full">
               Scale Your Distribution
             </Badge>
             <h1 className="text-5xl lg:text-7xl font-bold leading-tight text-white">
@@ -61,8 +65,13 @@ export default function Home() {
             <div className="flex items-center gap-6 pt-4">
               <div className="flex -space-x-3">
                 {[1, 2, 3, 4].map(i => (
-                  <div key={i} className="w-10 h-10 rounded-full border-2 border-[#11141A] bg-gray-800 overflow-hidden">
-                    <img src={`https://picsum.photos/seed/user${i}/40/40`} alt="user" />
+                  <div key={i} className="w-10 h-10 rounded-full border-2 border-[#11141A] bg-gray-800 overflow-hidden relative">
+                    <Image 
+                      src={`https://picsum.photos/seed/user${i}/40/40`} 
+                      alt="user" 
+                      fill 
+                      className="object-cover"
+                    />
                   </div>
                 ))}
               </div>
@@ -75,11 +84,11 @@ export default function Home() {
             <Card className="bg-[#0F1D4A]/80 border-[#19B0DD]/20 relative overflow-hidden backdrop-blur-xl">
               <div className="aspect-video relative group cursor-pointer">
                 <Image 
-                  src="https://picsum.photos/seed/landing/800/450" 
-                  alt="Dashboard Preview" 
-                  width={800} 
-                  height={450}
+                  src={heroImage.imageUrl} 
+                  alt={heroImage.description} 
+                  fill
                   className="object-cover"
+                  data-ai-hint={heroImage.imageHint}
                 />
                 <div className="absolute inset-0 flex items-center justify-center bg-black/40 group-hover:bg-black/20 transition-all">
                   <div className="w-20 h-20 rounded-full bg-[#19B0DD] flex items-center justify-center text-white shadow-2xl">
@@ -202,13 +211,5 @@ export default function Home() {
         </div>
       </footer>
     </div>
-  );
-}
-
-function Badge({ children, className }: { children: React.ReactNode, className?: string }) {
-  return (
-    <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${className}`}>
-      {children}
-    </span>
   );
 }
