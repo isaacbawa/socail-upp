@@ -1,24 +1,64 @@
-export type UserRole = 'OWNER' | 'DISTRIBUTOR';
+export type UserRole = 'OWNER' | 'DISTRIBUTOR' | 'ADMIN';
+
+export type CampaignStatus = 'DRAFT' | 'PAID' | 'ACTIVE' | 'COMPLETED';
+export type ParticipationStatus = 'JOINED' | 'CLIP_CREATED' | 'SUBMITTED' | 'COMPLETED';
+export type SubmissionStatus = 'PENDING_VALIDATION' | 'VALIDATED' | 'REJECTED';
+export type ContentInputType = 'UPLOAD' | 'EXTERNAL_LINK';
+export type Platform = 'TIKTOK' | 'INSTAGRAM' | 'YOUTUBE_SHORTS' | 'FACEBOOK';
+
+export interface CampaignRules {
+  clipOnly: boolean;
+  captionsAllowed: boolean;
+  voiceoverAllowed: boolean;
+  overlayTextAllowed: boolean;
+  reactionAllowed: boolean;
+  allowedPlatforms: Platform[];
+}
 
 export interface Campaign {
   id: string;
   ownerId: string;
-  ownerName: string;
-  ownerAvatar?: string;
   title: string;
   description: string;
-  videoUrl: string;
-  rules: {
-    allowedEdits: string[];
-    allowedPlatforms: string[];
-    durationDays: number;
-  };
-  limits: {
-    maxDistributors: number;
-    currentDistributors: number;
-  };
-  status: 'DRAFT' | 'PAID' | 'ACTIVE' | 'COMPLETED';
-  budget: number;
+  contentInputType: ContentInputType;
+  contentUrl: string;
+  rules: CampaignRules;
+  maxDistributors: number;
+  joinedDistributors: number;
+  durationDays: number;
+  feeAmount: number;
+  currency: 'USD' | 'NGN' | 'GHS';
+  pricingTier: 'TIER_1' | 'TIER_2' | 'TIER_3';
+  selectedAddOns: Array<'LIGHT_BOOST' | 'MEDIUM_BOOST' | 'AGGRESSIVE_BOOST'>;
+  payoutRatePerThousandViews: number;
+  status: CampaignStatus;
+  createdAt: string;
+  startsAt: string | null;
+  endsAt: string | null;
+}
+
+export interface CampaignParticipant {
+  id: string;
+  campaignId: string;
+  distributorId: string;
+  status: ParticipationStatus;
+  joinedAt: string;
+  updatedAt: string;
+}
+
+export interface ClipAsset {
+  id: string;
+  campaignId: string;
+  distributorId: string;
+  sourceContentUrl: string;
+  clipUrl: string;
+  ratio: '9:16';
+  durationSeconds: number;
+  hasVoiceover: boolean;
+  hasReactionOverlay: boolean;
+  hasTextOverlay: boolean;
+  captions: string[];
+  compliancePassed: boolean;
   createdAt: string;
 }
 
@@ -26,20 +66,48 @@ export interface Submission {
   id: string;
   campaignId: string;
   distributorId: string;
+  clipAssetId: string;
+  platform: Platform;
   postUrl: string;
-  platform: 'TIKTOK' | 'INSTAGRAM' | 'YOUTUBE';
-  metrics: {
-    views: number;
-    likes: number;
-    comments: number;
-  };
-  status: 'PENDING' | 'VALIDATED' | 'REJECTED';
+  status: SubmissionStatus;
   submittedAt: string;
 }
 
-export interface Participation {
+export interface SubmissionMetricSnapshot {
+  id: string;
+  submissionId: string;
+  capturedAt: string;
+  views: number;
+  likes: number | null;
+  comments: number | null;
+}
+
+export interface CampaignAttributionRecord {
   campaignId: string;
   distributorId: string;
-  joinedAt: string;
-  status: 'ACTIVE' | 'SUBMITTED' | 'COMPLETED';
+  submissionId: string;
+  latestViews: number;
+  latestLikes: number | null;
+  latestComments: number | null;
+  payoutEligible: boolean;
+  updatedAt: string;
+}
+
+export interface CampaignRecommendation {
+  score: number;
+  confidence: number;
+  reasons: string[];
+}
+
+export interface CampaignFeedRecommendationPayload {
+  modelVersion: string;
+  enabled: boolean;
+  scores: Record<string, number>;
+  reasons: Record<string, string[]>;
+  confidence: Record<string, number>;
+  profile: {
+    totalSubmissions: number;
+    avgViews: number;
+    payoutRate: number;
+  } | null;
 }

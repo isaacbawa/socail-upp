@@ -21,4 +21,4 @@
 - Code font: 'Source Code Pro' (monospace sans-serif) for any technical code displays or input fields, maintaining visual consistency for development-related content.
 - Use clean, minimalistic, and geometric icons. Icons should be functional, guiding users to content and actions without adding visual clutter or 'social noise'.
 - Emphasize a clean, minimal design with ample whitespace to focus on content, actions, and metrics. Employ a structured grid system for efficient organization and intuitive navigation, especially within campaign feeds.
-- Subtle, non-blocking animations for state changes, feedback, and transitions, enhancing the user experience without hindering performance or creating distractions, aligning with the platform's async operational requirements.
+- Subtle, non-blocking animations for state changes, feedback, and transitions, enhancing the user experience without hindering performance or creating distractions, aligning with the platform's async operational requirements. 

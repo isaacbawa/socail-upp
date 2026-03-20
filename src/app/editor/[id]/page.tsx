@@ -1,95 +1,149 @@
 "use client";
 
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState } from 'react';
 import { DashboardLayout } from '@/components/layout/DashboardLayout';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent } from '@/components/ui/card';
-import { 
-  Scissors, 
-  Type, 
-  Maximize2, 
-  Download, 
-  Captions, 
-  Sparkles,
-  Play,
-  Pause,
-  SkipBack,
-  SkipForward,
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import {
+  Scissors,
+  Type,
+  Maximize2,
+  Captions,
   Video,
-  Layers,
   CheckCircle,
-  AlertCircle
+  AlertCircle,
+  Send,
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
-import { Slider } from '@/components/ui/slider';
 import { ScrollArea } from '@/components/ui/scroll-area';
-import { generateClipCaptions } from '@/ai/flows/generate-clip-captions';
+import type { Campaign } from '@/types';
 
 export default function EditorPage({ params }: { params: { id: string } }) {
-  const [isPlaying, setIsPlaying] = useState(false);
-  const [currentTime, setCurrentTime] = useState(0);
-  const [captions, setCaptions] = useState<string[]>([]);
-  const [isGeneratingCaptions, setIsGeneratingCaptions] = useState(false);
-  const [exporting, setExporting] = useState(false);
-  const videoRef = useRef<HTMLVideoElement>(null);
+  const distributorId = 'dist_demo_1';
+  const [campaign, setCampaign] = useState<Campaign | null>(null);
+  const [loadingCampaign, setLoadingCampaign] = useState(true);
 
-  const togglePlay = () => {
-    if (videoRef.current) {
-      if (isPlaying) {
-        videoRef.current.pause();
-      } else {
-        videoRef.current.play();
+  const [clipUrl, setClipUrl] = useState('https://example.com/generated-clip.mp4');
+  const [durationSeconds, setDurationSeconds] = useState(45);
+  const [hasVoiceover, setHasVoiceover] = useState(false);
+  const [hasReactionOverlay, setHasReactionOverlay] = useState(true);
+  const [hasTextOverlay, setHasTextOverlay] = useState(true);
+  const [captionsText, setCaptionsText] = useState('');
+  const [clipAssetId, setClipAssetId] = useState<string | null>(null);
+
+  const [platform, setPlatform] = useState<'TIKTOK' | 'INSTAGRAM' | 'YOUTUBE_SHORTS'>('TIKTOK');
+  const [postUrl, setPostUrl] = useState('');
+
+  const [isCreatingClip, setIsCreatingClip] = useState(false);
+  const [isSubmittingPost, setIsSubmittingPost] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  React.useEffect(() => {
+    const loadCampaign = async () => {
+      setLoadingCampaign(true);
+      try {
+        const response = await fetch(`/api/campaigns/${params.id}`, { cache: 'no-store' });
+        if (!response.ok) {
+          setError('Campaign not found.');
+          return;
+        }
+        const data = (await response.json()) as { data: Campaign };
+        setCampaign(data.data);
+      } finally {
+        setLoadingCampaign(false);
       }
-      setIsPlaying(!isPlaying);
-    }
-  };
+    };
 
-  const handleGenerateCaptions = async () => {
-    setIsGeneratingCaptions(true);
+    void loadCampaign();
+  }, [params.id]);
+
+  const createClip = async () => {
+    if (!campaign) return;
+    setIsCreatingClip(true);
+    setMessage(null);
+    setError(null);
+
     try {
-      // In a real app, we'd pass the actual video data URI
-      // For the demo, we use a placeholder call
-      const result = await generateClipCaptions({ 
-        videoDataUri: "data:video/mp4;base64,demo" 
+      const response = await fetch(`/api/campaigns/${campaign.id}/clips`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          distributorId,
+          clipUrl,
+          durationSeconds,
+          hasVoiceover,
+          hasReactionOverlay,
+          hasTextOverlay,
+          captions: captionsText
+            .split('\n')
+            .map((line) => line.trim())
+            .filter(Boolean),
+        }),
       });
-      setCaptions(result.captions.split('. ').filter(c => c.length > 0));
+
+      const data = (await response.json()) as { data?: { id: string }; error?: string };
+      if (!response.ok || !data.data) {
+        setError(data.error ?? 'Failed to create clip asset.');
+        return;
+      }
+
+      setClipAssetId(data.data.id);
+      setMessage('Clip created and compliance checked successfully.');
     } catch (error) {
-      console.error(error);
+      setError(error instanceof Error ? error.message : 'Unexpected clip creation error.');
     } finally {
-      setIsGeneratingCaptions(false);
+      setIsCreatingClip(false);
     }
   };
 
-  const handleExport = () => {
-    setExporting(true);
-    setTimeout(() => {
-      setExporting(false);
-      alert("Clip exported and ready for publishing!");
-    }, 3000);
+  const submitPost = async () => {
+    if (!campaign || !clipAssetId) return;
+    setIsSubmittingPost(true);
+    setMessage(null);
+    setError(null);
+
+    try {
+      const response = await fetch(`/api/campaigns/${campaign.id}/submissions`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          distributorId,
+          clipAssetId,
+          platform,
+          postUrl,
+        }),
+      });
+
+      const data = (await response.json()) as { error?: string };
+      if (!response.ok) {
+        setError(data.error ?? 'Submission failed.');
+        return;
+      }
+
+      setMessage('Post submitted and attributed successfully.');
+    } catch (error) {
+      setError(error instanceof Error ? error.message : 'Unexpected submission error.');
+    } finally {
+      setIsSubmittingPost(false);
+    }
   };
 
   return (
-    <DashboardLayout>
-      <div className="h-[calc(100vh-12rem)] flex flex-col gap-6">
+    <DashboardLayout roleOverride="DISTRIBUTOR">
+      <div className="flex flex-col gap-6">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-4">
             <h1 className="text-2xl font-bold text-white">Clip Editor</h1>
             <Badge variant="outline" className="border-[#19B0DD]/30 text-[#19B0DD]">Campaign: #CS-{params.id}</Badge>
           </div>
-          <div className="flex gap-2">
-            <Button variant="outline" className="border-[#19B0DD]/30 text-[#19B0DD]">Cancel</Button>
-            <Button 
-              className="bg-[#19B0DD] hover:bg-[#19B0DD]/90 text-white"
-              onClick={handleExport}
-              disabled={exporting}
-            >
-              {exporting ? 'Exporting...' : 'Export & Finalize'}
-            </Button>
-          </div>
         </div>
 
-        <div className="flex-1 grid grid-cols-1 lg:grid-cols-4 gap-6 min-h-0">
-          {/* Left Panel: Tools */}
+        {loadingCampaign ? <p className="text-sm text-gray-400">Loading campaign...</p> : null}
+        {message ? <p className="text-sm text-emerald-400">{message}</p> : null}
+        {error ? <p className="text-sm text-rose-400">{error}</p> : null}
+
+        <div className="grid grid-cols-1 lg:grid-cols-4 gap-6 min-h-0">
           <Card className="bg-[#0F1D4A]/50 border-[#19B0DD]/10 flex flex-col">
             <div className="p-4 border-b border-[#19B0DD]/10 font-bold text-sm uppercase tracking-wider text-gray-400">Tools</div>
             <ScrollArea className="flex-1">
@@ -97,15 +151,9 @@ export default function EditorPage({ params }: { params: { id: string } }) {
                 <Button variant="ghost" className="w-full justify-start gap-3 hover:bg-[#19B0DD]/10 text-white">
                   <Scissors className="w-4 h-4 text-[#19B0DD]" /> Trim & Split
                 </Button>
-                <Button 
-                  variant="ghost" 
-                  className="w-full justify-start gap-3 hover:bg-[#19B0DD]/10 text-white"
-                  onClick={handleGenerateCaptions}
-                  disabled={isGeneratingCaptions}
-                >
-                  <Captions className="w-4 h-4 text-[#19B0DD]" /> 
-                  {isGeneratingCaptions ? 'Generating...' : 'Auto-Captions'}
-                  <Sparkles className="w-3 h-3 text-[#19B0DD] ml-auto animate-pulse" />
+                <Button variant="ghost" className="w-full justify-start gap-3 hover:bg-[#19B0DD]/10 text-white">
+                  <Captions className="w-4 h-4 text-[#19B0DD]" />
+                  Caption Editing
                 </Button>
                 <Button variant="ghost" className="w-full justify-start gap-3 hover:bg-[#19B0DD]/10 text-white">
                   <Type className="w-4 h-4 text-[#19B0DD]" /> Text Overlays
@@ -114,63 +162,105 @@ export default function EditorPage({ params }: { params: { id: string } }) {
                   <Video className="w-4 h-4 text-[#19B0DD]" /> Reaction Camera
                 </Button>
                 <Button variant="ghost" className="w-full justify-start gap-3 hover:bg-[#19B0DD]/10 text-white">
-                  <Layers className="w-4 h-4 text-[#19B0DD]" /> Transitions
-                </Button>
-                <Button variant="ghost" className="w-full justify-start gap-3 hover:bg-[#19B0DD]/10 text-white">
                   <Maximize2 className="w-4 h-4 text-[#19B0DD]" /> Resize (9:16)
                 </Button>
               </div>
             </ScrollArea>
           </Card>
 
-          {/* Center: Preview */}
           <Card className="lg:col-span-2 bg-[#11141A] border-[#19B0DD]/10 overflow-hidden flex flex-col">
-            <div className="flex-1 relative flex items-center justify-center group">
-              <video 
-                ref={videoRef}
-                src="https://www.w3schools.com/html/mov_bbb.mp4" 
-                className="max-h-full max-w-full"
-                onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
-              />
-              
-              {/* Floating Caption Preview */}
-              {captions.length > 0 && (
-                <div className="absolute bottom-16 left-0 right-0 px-8 text-center">
-                  <p className="bg-black/80 text-white px-4 py-2 rounded-lg text-lg font-bold inline-block border border-white/10">
-                    {captions[Math.floor(currentTime % captions.length)]}
-                  </p>
-                </div>
-              )}
-
-              <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center pointer-events-none">
-                <Button size="icon" className="w-16 h-16 rounded-full bg-[#19B0DD] pointer-events-auto shadow-2xl" onClick={togglePlay}>
-                  {isPlaying ? <Pause className="w-8 h-8 fill-current" /> : <Play className="w-8 h-8 fill-current ml-1" />}
-                </Button>
-              </div>
-            </div>
-
-            <div className="bg-[#0F1D4A] p-4 border-t border-[#19B0DD]/10">
-              <div className="flex items-center gap-4 mb-4">
-                <span className="text-xs font-mono text-gray-400">00:{Math.floor(currentTime).toString().padStart(2, '0')}:00</span>
-                <Slider 
-                  defaultValue={[0]} 
-                  max={100} 
-                  step={1} 
-                  className="flex-1"
+            <CardHeader>
+              <CardTitle className="text-white">Clip Composition & Export</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="space-y-2">
+                <label className="text-sm text-gray-300">Generated clip URL</label>
+                <input
+                  className="h-10 w-full rounded-md border border-[#19B0DD]/20 bg-[#11141A] px-3 text-sm"
+                  value={clipUrl}
+                  onChange={(e) => setClipUrl(e.target.value)}
                 />
-                <span className="text-xs font-mono text-gray-400">00:32:00</span>
               </div>
-              <div className="flex items-center justify-center gap-6">
-                <Button variant="ghost" size="icon" className="text-gray-400 hover:text-white"><SkipBack /></Button>
-                <Button variant="secondary" size="icon" className="bg-[#19B0DD]/10 text-[#19B0DD] hover:bg-[#19B0DD]/20" onClick={togglePlay}>
-                  {isPlaying ? <Pause /> : <Play />}
+
+              <div className="grid grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <label className="text-sm text-gray-300">Duration (seconds)</label>
+                  <input
+                    type="number"
+                    min={5}
+                    max={180}
+                    className="h-10 w-full rounded-md border border-[#19B0DD]/20 bg-[#11141A] px-3 text-sm"
+                    value={durationSeconds}
+                    onChange={(e) => setDurationSeconds(Number(e.target.value))}
+                  />
+                </div>
+                <div className="space-y-2">
+                  <label className="text-sm text-gray-300">Target Platform</label>
+                  <select
+                    className="h-10 w-full rounded-md border border-[#19B0DD]/20 bg-[#11141A] px-3 text-sm"
+                    value={platform}
+                    onChange={(e) => setPlatform(e.target.value as 'TIKTOK' | 'INSTAGRAM' | 'YOUTUBE_SHORTS')}
+                  >
+                    <option value="TIKTOK">TikTok</option>
+                    <option value="INSTAGRAM">Instagram</option>
+                    <option value="YOUTUBE_SHORTS">YouTube Shorts</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-4">
+                <label className="inline-flex items-center gap-2 rounded-md border border-[#19B0DD]/20 px-3 py-2 text-sm">
+                  <input type="checkbox" checked={hasVoiceover} onChange={(e) => setHasVoiceover(e.target.checked)} />
+                  Voiceover
+                </label>
+                <label className="inline-flex items-center gap-2 rounded-md border border-[#19B0DD]/20 px-3 py-2 text-sm">
+                  <input type="checkbox" checked={hasReactionOverlay} onChange={(e) => setHasReactionOverlay(e.target.checked)} />
+                  Reaction overlay
+                </label>
+                <label className="inline-flex items-center gap-2 rounded-md border border-[#19B0DD]/20 px-3 py-2 text-sm col-span-2">
+                  <input type="checkbox" checked={hasTextOverlay} onChange={(e) => setHasTextOverlay(e.target.checked)} />
+                  Overlay text
+                </label>
+              </div>
+
+              <div className="space-y-2">
+                <label className="text-sm text-gray-300">Captions (one line per caption)</label>
+                <textarea
+                  className="min-h-32 w-full rounded-md border border-[#19B0DD]/20 bg-[#11141A] px-3 py-2 text-sm"
+                  value={captionsText}
+                  onChange={(e) => setCaptionsText(e.target.value)}
+                />
+              </div>
+
+              <div className="flex flex-wrap gap-2">
+                <Button onClick={createClip} disabled={isCreatingClip} className="bg-[#19B0DD] hover:bg-[#19B0DD]/90 text-white">
+                  {isCreatingClip ? 'Creating clip...' : 'Create Clip Asset'}
                 </Button>
-                <Button variant="ghost" size="icon" className="text-gray-400 hover:text-white"><SkipForward /></Button>
+                <Badge className="bg-[#0F1D4A] text-gray-200 border border-[#19B0DD]/20">
+                  Clip Asset ID: {clipAssetId ?? 'not created'}
+                </Badge>
               </div>
-            </div>
+
+              <div className="space-y-2 border-t border-[#19B0DD]/10 pt-4">
+                <label className="text-sm text-gray-300">Published post URL</label>
+                <input
+                  className="h-10 w-full rounded-md border border-[#19B0DD]/20 bg-[#11141A] px-3 text-sm"
+                  value={postUrl}
+                  onChange={(e) => setPostUrl(e.target.value)}
+                  placeholder="https://www.tiktok.com/@creator/video/..."
+                />
+                <Button
+                  onClick={submitPost}
+                  disabled={!clipAssetId || isSubmittingPost}
+                  className="bg-white text-[#0F1D4A] hover:bg-gray-200"
+                >
+                  <Send className="w-4 h-4 mr-2" />
+                  {isSubmittingPost ? 'Submitting...' : 'Submit Post URL'}
+                </Button>
+              </div>
+            </CardContent>
           </Card>
 
-          {/* Right Panel: Campaign Rules & Export */}
           <Card className="bg-[#0F1D4A]/50 border-[#19B0DD]/10 flex flex-col overflow-hidden">
             <div className="p-4 border-b border-[#19B0DD]/10 font-bold text-sm uppercase tracking-wider text-gray-400">Compliance Check</div>
             <ScrollArea className="flex-1">
@@ -182,33 +272,25 @@ export default function EditorPage({ params }: { params: { id: string } }) {
                       <CheckCircle className="w-4 h-4" /> 9:16 Vertical Ratio
                     </div>
                     <div className="flex items-center gap-2 text-sm text-emerald-500">
-                      <CheckCircle className="w-4 h-4" /> Duration (15-60s)
+                      <CheckCircle className="w-4 h-4" /> Duration (5 to 180 seconds)
                     </div>
                     <div className="flex items-center gap-2 text-sm text-amber-500">
-                      <AlertCircle className="w-4 h-4" /> Music (Copyright free needed)
+                      <AlertCircle className="w-4 h-4" /> Voiceover/reaction/text must match campaign rules
                     </div>
                   </div>
                 </div>
 
                 <div className="p-4 rounded-lg bg-[#11141A] border border-[#19B0DD]/10 space-y-2">
-                  <p className="text-xs font-bold text-white uppercase tracking-widest">Original Summary</p>
-                  <p className="text-xs text-gray-400 leading-relaxed">
-                    This video covers the latest advancements in Ultra-Tech X, focusing on the new processor architecture and battery innovations.
-                  </p>
-                </div>
-
-                {captions.length > 0 && (
-                  <div className="space-y-2">
-                    <p className="text-xs text-gray-500 font-bold uppercase tracking-wider">Script / Captions</p>
-                    <div className="space-y-2">
-                      {captions.map((cap, i) => (
-                        <div key={i} className="text-xs p-2 bg-[#11141A] rounded border border-[#19B0DD]/5 text-gray-300">
-                          {cap}
-                        </div>
-                      ))}
+                  <p className="text-xs font-bold text-white uppercase tracking-widest">Campaign Rules</p>
+                  {campaign ? (
+                    <div className="space-y-1 text-xs text-gray-300">
+                      <p>Voiceover allowed: {campaign.rules.voiceoverAllowed ? 'Yes' : 'No'}</p>
+                      <p>Captions allowed: {campaign.rules.captionsAllowed ? 'Yes' : 'No'}</p>
+                      <p>Reaction allowed: {campaign.rules.reactionAllowed ? 'Yes' : 'No'}</p>
+                      <p>Overlay text allowed: {campaign.rules.overlayTextAllowed ? 'Yes' : 'No'}</p>
                     </div>
-                  </div>
-                )}
+                  ) : null}
+                </div>
               </div>
             </ScrollArea>
           </Card>
