@@ -29,3 +29,14 @@ export type DeadLetterJobData = {
 };
 
 export type DeadLetterJobName = 'ingest-dead-letter';
+
+export type MediaProcessingJobData = {
+    mediaRef: string;
+    uploadedByUserId: string;
+    uploadedAt: string;
+    originalName: string;
+    contentType: string;
+    sizeBytes: number;
+};
+
+export type MediaProcessingJobName = 'process-media';

@@ -20,7 +20,7 @@ export const createCampaignSchema = z.object({
     title: z.string().min(6).max(120),
     description: z.string().min(20).max(2000),
     contentInputType: z.enum(['UPLOAD', 'EXTERNAL_LINK']),
-    contentUrl: z.string().url(),
+    contentUrl: z.string().min(1),
     rules: campaignRulesSchema,
     maxDistributors: z.number().int().min(1).max(5000),
     durationDays: z.number().int().min(1).max(90),
@@ -31,6 +31,44 @@ export const createCampaignSchema = z.object({
     selectedAddOns: z.array(addOnSchema).default([]),
     // Distributor payout rate in GH₵ per 1000 views (minimum 5)
     payoutRatePerThousandViews: z.number().int().min(5).default(5),
+}).superRefine((value, ctx) => {
+    const isAssetRef = (candidate: string): boolean => {
+        const urlCandidate = z.string().url().safeParse(candidate);
+        if (urlCandidate.success) return true;
+        return candidate.startsWith('/uploads/') || candidate.startsWith('s3://');
+    };
+
+    const raw = value.contentUrl.trim();
+
+    if (value.contentInputType === 'EXTERNAL_LINK') {
+        if (!isAssetRef(raw)) {
+            ctx.addIssue({
+                code: z.ZodIssueCode.custom,
+                message: 'External-link campaigns require a valid source reference.',
+                path: ['contentUrl'],
+            });
+        }
+        return;
+    }
+
+    // UPLOAD path: accept either a direct URL or a JSON array of uploaded clip URLs.
+    if (isAssetRef(raw)) {
+        return;
+    }
+
+    try {
+        const parsedJson = JSON.parse(raw) as unknown;
+        const urls = z.array(z.string().min(1)).min(1).safeParse(parsedJson);
+        if (!urls.success || !urls.data.every((item) => isAssetRef(item))) {
+            throw new Error('invalid uploaded asset list');
+        }
+    } catch {
+        ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            message: 'Upload campaigns require a valid media URL or a JSON array of media URLs.',
+            path: ['contentUrl'],
+        });
+    }
 });
 
 export const joinCampaignSchema = z.object({

@@ -103,6 +103,17 @@ type RecommendationResult = {
 };
 
 function mapCampaignRow(row: CampaignRow) {
+    let contentAssets: string[] | undefined;
+    try {
+        const parsed = JSON.parse(row.contentUrl) as unknown;
+        const urls = Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === 'string') : [];
+        if (urls.length > 0) {
+            contentAssets = urls;
+        }
+    } catch {
+        // Not a JSON-encoded multi-asset payload; keep single source URL flow.
+    }
+
     return {
         id: row.id,
         ownerId: row.ownerUserId,
@@ -110,6 +121,7 @@ function mapCampaignRow(row: CampaignRow) {
         description: row.description,
         contentInputType: row.contentInputType,
         contentUrl: row.contentUrl,
+        contentAssets,
         maxDistributors: row.maxDistributors,
         joinedDistributors: row.joinedDistributors,
         durationDays: row.durationDays,

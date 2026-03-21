@@ -22,6 +22,7 @@ export interface Campaign {
   description: string;
   contentInputType: ContentInputType;
   contentUrl: string;
+  contentAssets?: string[];
   rules: CampaignRules;
   maxDistributors: number;
   joinedDistributors: number;

@@ -24,6 +24,10 @@ export default function EditorPage({ params }: { params: { id: string } }) {
   const [loadingCampaign, setLoadingCampaign] = useState(true);
 
   const [clipUrl, setClipUrl] = useState('https://example.com/generated-clip.mp4');
+  const [sourceUrl, setSourceUrl] = useState('');
+  const [sourceOptions, setSourceOptions] = useState<Array<{ ref: string; url: string }>>([]);
+  const [trimStartSeconds, setTrimStartSeconds] = useState(0);
+  const [trimEndSeconds, setTrimEndSeconds] = useState(45);
   const [durationSeconds, setDurationSeconds] = useState(45);
   const [hasVoiceover, setHasVoiceover] = useState(false);
   const [hasReactionOverlay, setHasReactionOverlay] = useState(true);
@@ -31,7 +35,7 @@ export default function EditorPage({ params }: { params: { id: string } }) {
   const [captionsText, setCaptionsText] = useState('');
   const [clipAssetId, setClipAssetId] = useState<string | null>(null);
 
-  const [platform, setPlatform] = useState<'TIKTOK' | 'INSTAGRAM' | 'YOUTUBE_SHORTS'>('TIKTOK');
+  const [platform, setPlatform] = useState<'TIKTOK' | 'INSTAGRAM' | 'YOUTUBE_SHORTS' | 'FACEBOOK'>('TIKTOK');
   const [postUrl, setPostUrl] = useState('');
 
   const [isCreatingClip, setIsCreatingClip] = useState(false);
@@ -50,6 +54,23 @@ export default function EditorPage({ params }: { params: { id: string } }) {
         }
         const data = (await response.json()) as { data: Campaign };
         setCampaign(data.data);
+        const refs = data.data.contentAssets?.length ? data.data.contentAssets : [data.data.contentUrl];
+        const uniqueRefs = Array.from(new Set(refs.filter(Boolean)));
+
+        const resolved = await Promise.all(uniqueRefs.map(async (ref) => {
+          const accessResponse = await fetch(`/api/media/access?ref=${encodeURIComponent(ref)}`, { cache: 'no-store' });
+          if (!accessResponse.ok) {
+            return { ref, url: ref };
+          }
+          const accessBody = await accessResponse.json() as { data?: { url?: string } };
+          return {
+            ref,
+            url: accessBody.data?.url ?? ref,
+          };
+        }));
+
+        setSourceOptions(resolved);
+        setSourceUrl(resolved[0]?.url ?? '');
       } finally {
         setLoadingCampaign(false);
       }
@@ -58,11 +79,23 @@ export default function EditorPage({ params }: { params: { id: string } }) {
     void loadCampaign();
   }, [params.id]);
 
+  React.useEffect(() => {
+    if (!campaign) return;
+    if (!campaign.rules.allowedPlatforms.includes(platform)) {
+      setPlatform(campaign.rules.allowedPlatforms[0] ?? 'TIKTOK');
+    }
+  }, [campaign, platform]);
+
   const createClip = async () => {
     if (!campaign) return;
     setIsCreatingClip(true);
     setMessage(null);
     setError(null);
+
+    const safeTrimStart = Math.max(0, trimStartSeconds);
+    const safeTrimEnd = Math.max(safeTrimStart + 1, trimEndSeconds);
+    const generatedDuration = Math.max(5, safeTrimEnd - safeTrimStart);
+    const generatedClipUrl = `${sourceUrl}#t=${safeTrimStart},${safeTrimEnd}`;
 
     try {
       const response = await fetch(`/api/campaigns/${campaign.id}/clips`, {
@@ -70,8 +103,8 @@ export default function EditorPage({ params }: { params: { id: string } }) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           distributorId,
-          clipUrl,
-          durationSeconds,
+          clipUrl: generatedClipUrl || clipUrl,
+          durationSeconds: generatedDuration || durationSeconds,
           hasVoiceover,
           hasReactionOverlay,
           hasTextOverlay,
@@ -88,6 +121,8 @@ export default function EditorPage({ params }: { params: { id: string } }) {
         return;
       }
 
+      setClipUrl(generatedClipUrl || clipUrl);
+      setDurationSeconds(generatedDuration || durationSeconds);
       setClipAssetId(data.data.id);
       setMessage('Clip created and compliance checked successfully.');
     } catch (error) {
@@ -174,12 +209,64 @@ export default function EditorPage({ params }: { params: { id: string } }) {
             </CardHeader>
             <CardContent className="space-y-4">
               <div className="space-y-2">
+                <label className="text-sm text-gray-300">Source content</label>
+                <select
+                  className="h-10 w-full rounded-md border border-[#19B0DD]/20 bg-[#11141A] px-3 text-sm"
+                  value={sourceUrl}
+                  onChange={(e) => setSourceUrl(e.target.value)}
+                >
+                  {(sourceOptions.length ? sourceOptions : [{ ref: campaign?.contentUrl ?? '', url: campaign?.contentUrl ?? '' }])
+                    .filter((asset) => Boolean(asset.url))
+                    .map((asset) => (
+                      <option key={asset.ref} value={asset.url}>{asset.ref}</option>
+                    ))}
+                </select>
+              </div>
+
+              <div className="grid grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <label className="text-sm text-gray-300">Trim start (s)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    className="h-10 w-full rounded-md border border-[#19B0DD]/20 bg-[#11141A] px-3 text-sm"
+                    value={trimStartSeconds}
+                    onChange={(e) => setTrimStartSeconds(Number(e.target.value))}
+                  />
+                </div>
+                <div className="space-y-2">
+                  <label className="text-sm text-gray-300">Trim end (s)</label>
+                  <input
+                    type="number"
+                    min={1}
+                    className="h-10 w-full rounded-md border border-[#19B0DD]/20 bg-[#11141A] px-3 text-sm"
+                    value={trimEndSeconds}
+                    onChange={(e) => setTrimEndSeconds(Number(e.target.value))}
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-2">
                 <label className="text-sm text-gray-300">Generated clip URL</label>
                 <input
                   className="h-10 w-full rounded-md border border-[#19B0DD]/20 bg-[#11141A] px-3 text-sm"
                   value={clipUrl}
                   onChange={(e) => setClipUrl(e.target.value)}
                 />
+              </div>
+
+              <div className="rounded-md border border-[#19B0DD]/20 bg-[#0E1320] p-3">
+                <p className="mb-2 text-xs uppercase tracking-wide text-[#8ec9de]">Source preview</p>
+                {sourceUrl ? (
+                  <video
+                    key={sourceUrl}
+                    src={sourceUrl}
+                    controls
+                    className="max-h-64 w-full rounded-md border border-[#19B0DD]/10 bg-black"
+                  />
+                ) : (
+                  <p className="text-xs text-gray-400">No source selected.</p>
+                )}
               </div>
 
               <div className="grid grid-cols-2 gap-4">
@@ -199,11 +286,12 @@ export default function EditorPage({ params }: { params: { id: string } }) {
                   <select
                     className="h-10 w-full rounded-md border border-[#19B0DD]/20 bg-[#11141A] px-3 text-sm"
                     value={platform}
-                    onChange={(e) => setPlatform(e.target.value as 'TIKTOK' | 'INSTAGRAM' | 'YOUTUBE_SHORTS')}
+                    onChange={(e) => setPlatform(e.target.value as 'TIKTOK' | 'INSTAGRAM' | 'YOUTUBE_SHORTS' | 'FACEBOOK')}
                   >
-                    <option value="TIKTOK">TikTok</option>
-                    <option value="INSTAGRAM">Instagram</option>
-                    <option value="YOUTUBE_SHORTS">YouTube Shorts</option>
+                    <option value="TIKTOK" disabled={campaign ? !campaign.rules.allowedPlatforms.includes('TIKTOK') : false}>TikTok</option>
+                    <option value="INSTAGRAM" disabled={campaign ? !campaign.rules.allowedPlatforms.includes('INSTAGRAM') : false}>Instagram</option>
+                    <option value="YOUTUBE_SHORTS" disabled={campaign ? !campaign.rules.allowedPlatforms.includes('YOUTUBE_SHORTS') : false}>YouTube Shorts</option>
+                    <option value="FACEBOOK" disabled={campaign ? !campaign.rules.allowedPlatforms.includes('FACEBOOK') : false}>Facebook</option>
                   </select>
                 </div>
               </div>

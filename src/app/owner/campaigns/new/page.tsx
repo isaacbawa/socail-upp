@@ -32,7 +32,11 @@ const addOnOrder: AddOnId[] = ['LIGHT_BOOST', 'MEDIUM_BOOST', 'AGGRESSIVE_BOOST'
 export default function NewCampaignPage() {
     const [title, setTitle] = useState('');
     const [description, setDescription] = useState('');
-    const [contentUrl, setContentUrl] = useState('');
+    const [contentMode, setContentMode] = useState<'LONG_FORM' | 'PRE_CLIPPED'>('LONG_FORM');
+    const [selectedLongFormFile, setSelectedLongFormFile] = useState<File | null>(null);
+    const [selectedPreClippedFiles, setSelectedPreClippedFiles] = useState<File[]>([]);
+    const [uploadedAssetUrls, setUploadedAssetUrls] = useState<string[]>([]);
+    const [isUploadingAssets, setIsUploadingAssets] = useState(false);
 
     const [pricingTier, setPricingTier] = useState<PricingTierId>('TIER_1');
     const [selectedAddOns, setSelectedAddOns] = useState<AddOnId[]>([]);
@@ -98,6 +102,26 @@ export default function NewCampaignPage() {
     }, []);
 
     const createCampaign = async () => {
+        if (title.trim().length < 6) {
+            setError('Campaign title must be at least 6 characters.');
+            return;
+        }
+
+        if (description.trim().length < 20) {
+            setError('Description must be at least 20 characters.');
+            return;
+        }
+
+        if (contentMode === 'LONG_FORM' && !selectedLongFormFile && uploadedAssetUrls.length === 0) {
+            setError('Upload one long-form source video.');
+            return;
+        }
+
+        if (contentMode === 'PRE_CLIPPED' && selectedPreClippedFiles.length === 0 && uploadedAssetUrls.length === 0) {
+            setError('Upload at least one pre-clipped video.');
+            return;
+        }
+
         if (selectedPlatforms.length === 0) {
             setError('Select at least one platform for campaign distribution.');
             return;
@@ -113,6 +137,47 @@ export default function NewCampaignPage() {
         setMessage(null);
 
         try {
+            let assetUrls = uploadedAssetUrls;
+
+            const pendingFiles = contentMode === 'LONG_FORM'
+                ? (selectedLongFormFile ? [selectedLongFormFile] : [])
+                : selectedPreClippedFiles;
+
+            if (pendingFiles.length > 0) {
+                setIsUploadingAssets(true);
+                const uploadFormData = new FormData();
+                pendingFiles.forEach((file) => uploadFormData.append('files', file));
+
+                const uploadResponse = await fetch('/api/media/upload', {
+                    method: 'POST',
+                    body: uploadFormData,
+                });
+
+                const uploadBody = await uploadResponse.json() as {
+                    error?: string;
+                    data?: { uploaded?: Array<{ mediaRef: string; accessUrl: string }> };
+                };
+
+                if (!uploadResponse.ok) {
+                    setError(uploadBody.error ?? 'Failed to upload media files.');
+                    return;
+                }
+
+                const uploaded = uploadBody.data?.uploaded?.map((item) => item.mediaRef) ?? [];
+                if (uploaded.length === 0) {
+                    setError('Upload succeeded but no media URL was returned.');
+                    return;
+                }
+
+                assetUrls = uploaded;
+                setUploadedAssetUrls(uploaded);
+            }
+
+            if (assetUrls.length === 0) {
+                setError('No uploaded media found. Please upload your videos first.');
+                return;
+            }
+
             const response = await fetch('/api/campaigns', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
@@ -120,8 +185,8 @@ export default function NewCampaignPage() {
                     ownerId: 'owner_authed',
                     title,
                     description,
-                    contentInputType: 'EXTERNAL_LINK',
-                    contentUrl,
+                    contentInputType: 'UPLOAD',
+                    contentUrl: contentMode === 'LONG_FORM' ? assetUrls[0] : JSON.stringify(assetUrls),
                     rules: {
                         clipOnly: true,
                         captionsAllowed,
@@ -156,12 +221,15 @@ export default function NewCampaignPage() {
             }
 
             setCampaignId(data.data.id);
+            setSelectedLongFormFile(null);
+            setSelectedPreClippedFiles([]);
             setMessage(isAdminUser
                 ? 'Campaign created as draft. Click Activate Campaign to publish immediately as admin.'
                 : 'Campaign created as draft. Continue with payment to activate.');
         } catch (err) {
             setError(err instanceof Error ? err.message : 'Unexpected error creating campaign.');
         } finally {
+            setIsUploadingAssets(false);
             setIsCreating(false);
         }
     };
@@ -246,19 +314,99 @@ export default function NewCampaignPage() {
                                 Primary Content
                             </CardTitle>
                             <CardDescription className="text-gray-400">
-                                Provide the source content and campaign message for distributors.
+                                Upload videos directly from your device or cloud-mounted file picker.
                             </CardDescription>
                         </CardHeader>
                         <CardContent className="space-y-6">
+                            <div className="grid gap-3 md:grid-cols-2">
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setContentMode('LONG_FORM');
+                                        setSelectedPreClippedFiles([]);
+                                        setUploadedAssetUrls([]);
+                                    }}
+                                    className={`rounded-md border px-4 py-3 text-left text-sm ${contentMode === 'LONG_FORM'
+                                        ? 'border-[#19B0DD] bg-[#19B0DD]/10 text-white'
+                                        : 'border-[#19B0DD]/20 bg-[#11141A]/60 text-gray-300'
+                                        }`}
+                                >
+                                    <p className="font-semibold">Long-form source</p>
+                                    <p className="mt-1 text-xs text-gray-400">Distributors clip segments in editor.</p>
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setContentMode('PRE_CLIPPED');
+                                        setSelectedLongFormFile(null);
+                                        setUploadedAssetUrls([]);
+                                    }}
+                                    className={`rounded-md border px-4 py-3 text-left text-sm ${contentMode === 'PRE_CLIPPED'
+                                        ? 'border-[#19B0DD] bg-[#19B0DD]/10 text-white'
+                                        : 'border-[#19B0DD]/20 bg-[#11141A]/60 text-gray-300'
+                                        }`}
+                                >
+                                    <p className="font-semibold">Pre-clipped uploads</p>
+                                    <p className="mt-1 text-xs text-gray-400">Owner provides ready-to-distribute clips.</p>
+                                </button>
+                            </div>
+
                             <div className="space-y-2">
-                                <Label htmlFor="video-url">Source Video URL</Label>
-                                <Input
-                                    id="video-url"
-                                    placeholder="https://example.com/video.mp4"
-                                    className="border-[#19B0DD]/20 bg-[#11141A] text-white"
-                                    value={contentUrl}
-                                    onChange={(event) => setContentUrl(event.target.value)}
-                                />
+                                <Label htmlFor="video-url">
+                                    {contentMode === 'LONG_FORM' ? 'Upload Long-form Source Video' : 'Upload Pre-clipped Videos'}
+                                </Label>
+                                {contentMode === 'LONG_FORM' ? (
+                                    <input
+                                        id="video-url"
+                                        type="file"
+                                        accept="video/mp4,video/webm,video/quicktime,video/x-matroska"
+                                        className="h-10 w-full rounded-md border border-[#19B0DD]/20 bg-[#11141A] px-3 text-sm text-white file:mr-3 file:rounded file:border-0 file:bg-[#19B0DD] file:px-3 file:py-1 file:text-white"
+                                        onChange={(event) => {
+                                            const file = event.target.files?.[0] ?? null;
+                                            setSelectedLongFormFile(file);
+                                            setUploadedAssetUrls([]);
+                                        }}
+                                    />
+                                ) : (
+                                    <input
+                                        id="video-url"
+                                        type="file"
+                                        accept="video/mp4,video/webm,video/quicktime,video/x-matroska"
+                                        multiple
+                                        className="h-10 w-full rounded-md border border-[#19B0DD]/20 bg-[#11141A] px-3 text-sm text-white file:mr-3 file:rounded file:border-0 file:bg-[#19B0DD] file:px-3 file:py-1 file:text-white"
+                                        onChange={(event) => {
+                                            const files = Array.from(event.target.files ?? []);
+                                            setSelectedPreClippedFiles(files);
+                                            setUploadedAssetUrls([]);
+                                        }}
+                                    />
+                                )}
+
+                                <p className="text-xs text-gray-400">
+                                    Supported: MP4, WEBM, MOV, MKV. Max size per file: 250MB.
+                                </p>
+
+                                {contentMode === 'LONG_FORM' && selectedLongFormFile ? (
+                                    <p className="text-xs text-[#8EE9FF]">Selected: {selectedLongFormFile.name}</p>
+                                ) : null}
+
+                                {contentMode === 'PRE_CLIPPED' && selectedPreClippedFiles.length > 0 ? (
+                                    <div className="space-y-1 text-xs text-[#8EE9FF]">
+                                        <p>{selectedPreClippedFiles.length} file(s) selected:</p>
+                                        {selectedPreClippedFiles.slice(0, 4).map((file) => (
+                                            <p key={file.name}>{file.name}</p>
+                                        ))}
+                                        {selectedPreClippedFiles.length > 4 ? (
+                                            <p>...and {selectedPreClippedFiles.length - 4} more.</p>
+                                        ) : null}
+                                    </div>
+                                ) : null}
+
+                                {uploadedAssetUrls.length > 0 ? (
+                                    <div className="space-y-1 text-xs text-emerald-400">
+                                        <p>{uploadedAssetUrls.length} video(s) uploaded and ready for campaign.</p>
+                                    </div>
+                                ) : null}
                             </div>
 
                             <div className="space-y-2">
@@ -469,9 +617,9 @@ export default function NewCampaignPage() {
                                         variant="outline"
                                         className="border-[#19B0DD]/30 text-[#19B0DD]"
                                         onClick={createCampaign}
-                                        disabled={isCreating}
+                                        disabled={isCreating || isUploadingAssets}
                                     >
-                                        {isCreating ? 'Creating Draft...' : 'Save Draft'}
+                                        {isUploadingAssets ? 'Uploading videos...' : isCreating ? 'Creating Draft...' : 'Save Draft'}
                                     </Button>
                                     <Button
                                         type="button"
