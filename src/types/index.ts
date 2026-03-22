@@ -6,6 +6,19 @@ export type SubmissionStatus = 'PENDING_VALIDATION' | 'VALIDATED' | 'REJECTED';
 export type ContentInputType = 'UPLOAD' | 'EXTERNAL_LINK';
 export type Platform = 'TIKTOK' | 'INSTAGRAM' | 'YOUTUBE_SHORTS' | 'FACEBOOK';
 
+export interface CampaignContentAsset {
+  id?: string;
+  mediaRef: string;
+  driveFileId: string;
+  driveFolderId: string | null;
+  fileName: string;
+  mimeType: string;
+  sizeBytes: number;
+  webViewLink: string | null;
+  webContentLink: string | null;
+  createdAt?: string;
+}
+
 export interface CampaignRules {
   clipOnly: boolean;
   captionsAllowed: boolean;
@@ -22,7 +35,9 @@ export interface Campaign {
   description: string;
   contentInputType: ContentInputType;
   contentUrl: string;
-  contentAssets?: string[];
+  contentAssets?: CampaignContentAsset[];
+  storageFolderId?: string | null;
+  storageFolderName?: string | null;
   rules: CampaignRules;
   maxDistributors: number;
   joinedDistributors: number;

@@ -25,7 +25,8 @@ export default function EditorPage({ params }: { params: { id: string } }) {
 
   const [clipUrl, setClipUrl] = useState('https://example.com/generated-clip.mp4');
   const [sourceUrl, setSourceUrl] = useState('');
-  const [sourceOptions, setSourceOptions] = useState<Array<{ ref: string; url: string }>>([]);
+  const [selectedSourceRef, setSelectedSourceRef] = useState('');
+  const [sourceOptions, setSourceOptions] = useState<Array<{ ref: string; url: string; label: string }>>([]);
   const [trimStartSeconds, setTrimStartSeconds] = useState(0);
   const [trimEndSeconds, setTrimEndSeconds] = useState(45);
   const [durationSeconds, setDurationSeconds] = useState(45);
@@ -54,22 +55,29 @@ export default function EditorPage({ params }: { params: { id: string } }) {
         }
         const data = (await response.json()) as { data: Campaign };
         setCampaign(data.data);
-        const refs = data.data.contentAssets?.length ? data.data.contentAssets : [data.data.contentUrl];
-        const uniqueRefs = Array.from(new Set(refs.filter(Boolean)));
+        const refs = data.data.contentAssets?.length
+          ? data.data.contentAssets.map((asset) => ({
+              ref: asset.mediaRef,
+              label: asset.fileName,
+            }))
+          : [{ ref: data.data.contentUrl, label: 'Campaign source' }];
+        const uniqueRefs = refs.filter((value, index, array) => value.ref && array.findIndex((item) => item.ref === value.ref) === index);
 
-        const resolved = await Promise.all(uniqueRefs.map(async (ref) => {
-          const accessResponse = await fetch(`/api/media/access?ref=${encodeURIComponent(ref)}`, { cache: 'no-store' });
+        const resolved = await Promise.all(uniqueRefs.map(async (asset) => {
+          const accessResponse = await fetch(`/api/media/access?ref=${encodeURIComponent(asset.ref)}`, { cache: 'no-store' });
           if (!accessResponse.ok) {
-            return { ref, url: ref };
+            return { ref: asset.ref, url: asset.ref, label: asset.label };
           }
           const accessBody = await accessResponse.json() as { data?: { url?: string } };
           return {
-            ref,
-            url: accessBody.data?.url ?? ref,
+            ref: asset.ref,
+            url: accessBody.data?.url ?? asset.ref,
+            label: asset.label,
           };
         }));
 
         setSourceOptions(resolved);
+        setSelectedSourceRef(resolved[0]?.ref ?? '');
         setSourceUrl(resolved[0]?.url ?? '');
       } finally {
         setLoadingCampaign(false);
@@ -103,6 +111,7 @@ export default function EditorPage({ params }: { params: { id: string } }) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           distributorId,
+          sourceContentUrl: selectedSourceRef || sourceUrl,
           clipUrl: generatedClipUrl || clipUrl,
           durationSeconds: generatedDuration || durationSeconds,
           hasVoiceover,
@@ -212,13 +221,18 @@ export default function EditorPage({ params }: { params: { id: string } }) {
                 <label className="text-sm text-gray-300">Source content</label>
                 <select
                   className="h-10 w-full rounded-md border border-[#19B0DD]/20 bg-[#11141A] px-3 text-sm"
-                  value={sourceUrl}
-                  onChange={(e) => setSourceUrl(e.target.value)}
+                  value={selectedSourceRef}
+                  onChange={(e) => {
+                    const nextRef = e.target.value;
+                    setSelectedSourceRef(nextRef);
+                    const nextSource = sourceOptions.find((asset) => asset.ref === nextRef);
+                    setSourceUrl(nextSource?.url ?? nextRef);
+                  }}
                 >
-                  {(sourceOptions.length ? sourceOptions : [{ ref: campaign?.contentUrl ?? '', url: campaign?.contentUrl ?? '' }])
+                  {(sourceOptions.length ? sourceOptions : [{ ref: campaign?.contentUrl ?? '', url: campaign?.contentUrl ?? '', label: 'Campaign source' }])
                     .filter((asset) => Boolean(asset.url))
                     .map((asset) => (
-                      <option key={asset.ref} value={asset.url}>{asset.ref}</option>
+                      <option key={asset.ref} value={asset.ref}>{asset.label}</option>
                     ))}
                 </select>
               </div>

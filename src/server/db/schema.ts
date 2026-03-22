@@ -30,6 +30,28 @@ export const users = pgTable('users', {
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
+export const googleDriveConnections = pgTable(
+    'google_drive_connections',
+    {
+        id: text('id').primaryKey(),
+        userId: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }).unique(),
+        googleUserId: text('google_user_id').notNull(),
+        googleEmail: text('google_email'),
+        encryptedAccessToken: text('encrypted_access_token').notNull(),
+        encryptedRefreshToken: text('encrypted_refresh_token').notNull(),
+        scope: text('scope').notNull(),
+        tokenType: text('token_type').notNull().default('Bearer'),
+        expiresAt: timestamp('expires_at', { withTimezone: true }),
+        appFolderId: text('app_folder_id'),
+        appFolderName: text('app_folder_name').notNull().default('SocialUpp Campaign Assets'),
+        createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+        updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+    },
+    (table) => ({
+        googleUserUnique: unique('google_drive_connections_google_user_unique').on(table.googleUserId),
+    }),
+);
+
 export const campaigns = pgTable('campaigns', {
     id: text('id').primaryKey(),
     ownerUserId: text('owner_user_id').notNull().references(() => users.id, { onDelete: 'restrict' }),
@@ -43,6 +65,8 @@ export const campaigns = pgTable('campaigns', {
     feeAmount: integer('fee_amount').notNull(),
     currency: text('currency').notNull(),
     status: campaignStatusEnum('status').notNull().default('DRAFT'),
+    storageFolderId: text('storage_folder_id'),
+    storageFolderName: text('storage_folder_name'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     startsAt: timestamp('starts_at', { withTimezone: true }),
     endsAt: timestamp('ends_at', { withTimezone: true }),
@@ -52,6 +76,21 @@ export const campaigns = pgTable('campaigns', {
     selectedAddOns: jsonb('selected_add_ons').notNull().default([]).$type<string[]>(),
     // Distributor payout rate in GH₵ per 1000 views (minimum 5)
     payoutRatePerThousandViews: integer('payout_rate_per_thousand_views').notNull().default(5),
+});
+
+export const campaignContentAssets = pgTable('campaign_content_assets', {
+    id: text('id').primaryKey(),
+    campaignId: text('campaign_id').notNull().references(() => campaigns.id, { onDelete: 'cascade' }),
+    ownerUserId: text('owner_user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    mediaRef: text('media_ref').notNull().unique(),
+    driveFileId: text('drive_file_id').notNull().unique(),
+    driveFolderId: text('drive_folder_id'),
+    fileName: text('file_name').notNull(),
+    mimeType: text('mime_type').notNull(),
+    sizeBytes: integer('size_bytes'),
+    webViewLink: text('web_view_link'),
+    webContentLink: text('web_content_link'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
 export const campaignRules = pgTable('campaign_rules', {

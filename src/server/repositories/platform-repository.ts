@@ -3,6 +3,7 @@ import { db } from '@/server/db/client';
 import {
     attributionRecords,
     campaignParticipants,
+    campaignContentAssets,
     campaignRules,
     campaigns,
     clipAssets,
@@ -45,6 +46,8 @@ type CampaignRow = {
     durationDays: number;
     feeAmount: number;
     currency: string;
+    storageFolderId: string | null;
+    storageFolderName: string | null;
     pricingTier: 'TIER_1' | 'TIER_2' | 'TIER_3';
     selectedAddOns: Array<'LIGHT_BOOST' | 'MEDIUM_BOOST' | 'AGGRESSIVE_BOOST'>;
     payoutRatePerThousandViews: number;
@@ -61,6 +64,8 @@ type CampaignRow = {
         allowedPlatforms: Platform[];
     };
 };
+
+type CampaignContentAssetRow = typeof campaignContentAssets.$inferSelect;
 
 type DistributorPerformanceProfile = {
     totalSubmissions: number;
@@ -103,17 +108,6 @@ type RecommendationResult = {
 };
 
 function mapCampaignRow(row: CampaignRow) {
-    let contentAssets: string[] | undefined;
-    try {
-        const parsed = JSON.parse(row.contentUrl) as unknown;
-        const urls = Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === 'string') : [];
-        if (urls.length > 0) {
-            contentAssets = urls;
-        }
-    } catch {
-        // Not a JSON-encoded multi-asset payload; keep single source URL flow.
-    }
-
     return {
         id: row.id,
         ownerId: row.ownerUserId,
@@ -121,12 +115,14 @@ function mapCampaignRow(row: CampaignRow) {
         description: row.description,
         contentInputType: row.contentInputType,
         contentUrl: row.contentUrl,
-        contentAssets,
+        contentAssets: undefined,
         maxDistributors: row.maxDistributors,
         joinedDistributors: row.joinedDistributors,
         durationDays: row.durationDays,
         feeAmount: row.feeAmount,
         currency: row.currency as 'USD' | 'NGN' | 'GHS',
+        storageFolderId: row.storageFolderId,
+        storageFolderName: row.storageFolderName,
         pricingTier: row.pricingTier,
         selectedAddOns: row.selectedAddOns,
         payoutRatePerThousandViews: row.payoutRatePerThousandViews,
@@ -143,6 +139,48 @@ function mapCampaignRow(row: CampaignRow) {
             allowedPlatforms: row.rules.allowedPlatforms,
         },
     };
+}
+
+function mapCampaignContentAsset(asset: CampaignContentAssetRow) {
+    return {
+        id: asset.id,
+        mediaRef: asset.mediaRef,
+        driveFileId: asset.driveFileId,
+        driveFolderId: asset.driveFolderId,
+        fileName: asset.fileName,
+        mimeType: asset.mimeType,
+        sizeBytes: asset.sizeBytes ?? 0,
+        webViewLink: asset.webViewLink,
+        webContentLink: asset.webContentLink,
+        createdAt: asset.createdAt.toISOString(),
+    };
+}
+
+async function attachCampaignContentAssets<T extends ReturnType<typeof mapCampaignRow>>(
+    campaignsToAttach: T[],
+) {
+    const campaignIds = campaignsToAttach.map((campaign) => campaign.id);
+    if (campaignIds.length === 0) {
+        return campaignsToAttach;
+    }
+
+    const assets = await db
+        .select()
+        .from(campaignContentAssets)
+        .where(inArray(campaignContentAssets.campaignId, campaignIds))
+        .orderBy(desc(campaignContentAssets.createdAt), desc(campaignContentAssets.id));
+
+    const assetsByCampaignId = new Map<string, ReturnType<typeof mapCampaignContentAsset>[]>();
+    for (const asset of assets) {
+        const current = assetsByCampaignId.get(asset.campaignId) ?? [];
+        current.push(mapCampaignContentAsset(asset));
+        assetsByCampaignId.set(asset.campaignId, current);
+    }
+
+    return campaignsToAttach.map((campaign) => ({
+        ...campaign,
+        contentAssets: assetsByCampaignId.get(campaign.id) ?? [],
+    }));
 }
 
 function calcDaysLeft(endsAtIso: string | null, fallbackDurationDays: number) {
@@ -434,6 +472,8 @@ export async function listCampaigns(status?: CampaignStatus) {
             durationDays: campaigns.durationDays,
             feeAmount: campaigns.feeAmount,
             currency: campaigns.currency,
+            storageFolderId: campaigns.storageFolderId,
+            storageFolderName: campaigns.storageFolderName,
             pricingTier: campaigns.pricingTier,
             selectedAddOns: campaigns.selectedAddOns,
             payoutRatePerThousandViews: campaigns.payoutRatePerThousandViews,
@@ -455,7 +495,7 @@ export async function listCampaigns(status?: CampaignStatus) {
         .where(status ? eq(campaigns.status, status) : undefined)
         .orderBy(desc(campaigns.createdAt), desc(campaigns.id));
 
-    return (rows as CampaignRow[]).map(mapCampaignRow);
+    return attachCampaignContentAssets((rows as CampaignRow[]).map(mapCampaignRow));
 }
 
 export async function listCampaignFeedPage(input: {
@@ -496,6 +536,8 @@ export async function listCampaignFeedPage(input: {
             durationDays: campaigns.durationDays,
             feeAmount: campaigns.feeAmount,
             currency: campaigns.currency,
+            storageFolderId: campaigns.storageFolderId,
+            storageFolderName: campaigns.storageFolderName,
             pricingTier: campaigns.pricingTier,
             selectedAddOns: campaigns.selectedAddOns,
             payoutRatePerThousandViews: campaigns.payoutRatePerThousandViews,
@@ -520,7 +562,7 @@ export async function listCampaignFeedPage(input: {
 
     const hasMore = rows.length > pageSize;
     const pageRows = hasMore ? rows.slice(0, pageSize) : rows;
-    const mapped = (pageRows as CampaignRow[]).map(mapCampaignRow);
+    const mapped = await attachCampaignContentAssets((pageRows as CampaignRow[]).map(mapCampaignRow));
 
     const profile = input.viewerUserId
         ? await getDistributorPerformanceProfile(input.viewerUserId)
@@ -586,6 +628,9 @@ export async function getCampaignById(campaignId: string) {
 
 export async function createCampaign(ownerUserId: string, input: CreateCampaignInput) {
     const campaignId = generateId('cmp');
+    const resolvedContentUrl = input.contentInputType === 'UPLOAD'
+        ? input.contentAssets[0]?.mediaRef ?? input.contentUrl
+        : input.contentUrl;
 
     await db.transaction(async (tx) => {
         await tx.insert(campaigns).values({
@@ -594,12 +639,14 @@ export async function createCampaign(ownerUserId: string, input: CreateCampaignI
             title: input.title,
             description: input.description,
             contentInputType: input.contentInputType,
-            contentUrl: input.contentUrl,
+            contentUrl: resolvedContentUrl,
             maxDistributors: input.maxDistributors,
             durationDays: input.durationDays,
             feeAmount: Math.round(input.feeAmount * 100),
             currency: input.currency,
             status: 'DRAFT',
+            storageFolderId: input.storageFolderId ?? null,
+            storageFolderName: input.storageFolderName ?? null,
             pricingTier: input.pricingTier ?? 'TIER_1',
             selectedAddOns: input.selectedAddOns ?? [],
             payoutRatePerThousandViews: input.payoutRatePerThousandViews ?? 5,
@@ -614,6 +661,25 @@ export async function createCampaign(ownerUserId: string, input: CreateCampaignI
             reactionAllowed: input.rules.reactionAllowed,
             allowedPlatforms: input.rules.allowedPlatforms,
         });
+
+        if (input.contentInputType === 'UPLOAD' && input.contentAssets.length > 0) {
+            await tx.insert(campaignContentAssets).values(
+                input.contentAssets.map((asset) => ({
+                    id: generateId('cas'),
+                    campaignId,
+                    ownerUserId,
+                    mediaRef: asset.mediaRef,
+                    driveFileId: asset.driveFileId,
+                    driveFolderId: asset.driveFolderId ?? null,
+                    fileName: asset.name,
+                    mimeType: asset.type,
+                    sizeBytes: asset.size,
+                    webViewLink: asset.webViewLink ?? null,
+                    webContentLink: asset.webContentLink ?? null,
+                    createdAt: new Date(),
+                })),
+            );
+        }
     });
 
     return getCampaignById(campaignId);
@@ -764,7 +830,7 @@ export async function createClip(campaignId: string, distributorUserId: string, 
             id: clipId,
             campaignId,
             distributorUserId,
-            sourceContentUrl: campaign.contentUrl,
+            sourceContentUrl: input.sourceContentUrl ?? campaign.contentUrl,
             clipUrl: input.clipUrl,
             durationSeconds: input.durationSeconds,
             hasVoiceover: input.hasVoiceover,
@@ -785,7 +851,7 @@ export async function createClip(campaignId: string, distributorUserId: string, 
         id: clipId,
         campaignId,
         distributorId: distributorUserId,
-        sourceContentUrl: campaign.contentUrl,
+        sourceContentUrl: input.sourceContentUrl ?? campaign.contentUrl,
         clipUrl: input.clipUrl,
         ratio: '9:16' as const,
         durationSeconds: input.durationSeconds,

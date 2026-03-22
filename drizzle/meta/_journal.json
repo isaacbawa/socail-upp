@@ -15,6 +15,13 @@
       "when": 1774009890901,
       "tag": "0001_gorgeous_robbie_robertson",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1774185600000,
+      "tag": "0002_google_drive_integration",
+      "breakpoints": true
     }
   ]
 }

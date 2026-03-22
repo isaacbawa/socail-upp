@@ -25,6 +25,7 @@ The current implementation enforces the core system flow:
 - API route contracts with Zod validation
 - Neon PostgreSQL + Drizzle ORM schema and migrations
 - Clerk authentication and route protection middleware
+- Google Drive OAuth + in-app clip uploads into the owner's Drive account
 - Stripe and Paystack payment initialization + webhook confirmation
 - Rule-enforced workflow service and attribution tracking
 - BullMQ + Redis queue orchestration for tracking scheduler and ingestion workers
@@ -48,6 +49,10 @@ The current implementation enforces the core system flow:
 - `POST /api/campaigns/:id/submissions`
 - `POST /api/metrics`
 - `GET /api/stats`
+- `GET /api/google-drive/connection`
+- `GET /api/google-drive/oauth/start`
+- `GET /api/google-drive/oauth/callback`
+- `POST /api/google-drive/folders`
 - `POST /api/payments/initialize`
 - `POST /api/webhooks/stripe`
 - `POST /api/webhooks/paystack`
@@ -93,6 +98,7 @@ App runs on [http://localhost:9002](http://localhost:9002).
 - Primary KPI is views.
 - Attribution records are append-only by metrics snapshot.
 - Campaign rules are enforced during clip creation and submission.
+- Owner-uploaded campaign clips are stored in Google Drive and persisted as campaign assets in the database.
 - Campaign activation requires a confirmed payment event.
 - All campaign, clip, submission, metric, and payment records are relationally linked for audit-safe traceability.
 - Queue job lifecycle is stored in `tracking_jobs` (`SCHEDULED` -> `STARTED` -> `SUCCEEDED`/`RETRYING`/`FAILED`).
