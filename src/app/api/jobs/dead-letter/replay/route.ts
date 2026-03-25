@@ -5,6 +5,7 @@ import { JOB_NAMES, metricsDeadLetterQueue, metricsIngestionQueue } from '@/serv
 import { getSubmissionReplayContext, markTrackingScheduled } from '@/server/repositories/tracking-repository';
 import { validateReplayPolicy } from '@/server/queue/dead-letter-replay';
 import { DeadLetterJobData } from '@/server/queue/types';
+import { isQueueEnabled } from '@/server/queue/runtime';
 
 const replaySchema = z.object({
     deadLetterJobId: z.string().min(1),
@@ -14,6 +15,13 @@ export async function POST(request: Request) {
     const { userId } = await auth();
     if (!userId) {
         return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+
+    if (!isQueueEnabled()) {
+        return NextResponse.json(
+            { error: 'Queue orchestration is disabled in this environment.' },
+            { status: 503 },
+        );
     }
 
     const payload = await request.json();

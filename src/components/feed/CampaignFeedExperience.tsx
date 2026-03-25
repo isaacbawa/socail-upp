@@ -2,6 +2,8 @@
 
 import React from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { useAuth } from '@clerk/nextjs';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
@@ -33,7 +35,6 @@ interface CampaignFeedExperienceProps {
   onSortModeChange?: (value: FeedSortMode) => void;
 }
 
-const distributorId = 'dist_demo_1';
 const PAGE_SIZE = 18;
 export const FEED_PLATFORM_OPTIONS: Array<FeedPlatformFilter> = ['ALL', 'TIKTOK', 'INSTAGRAM', 'YOUTUBE_SHORTS', 'FACEBOOK'];
 export const FEED_SORT_OPTIONS: Array<{ value: FeedSortMode; label: string }> = [
@@ -176,6 +177,10 @@ export function CampaignFeedExperience({
   sortMode: controlledSortMode,
   onSortModeChange,
 }: CampaignFeedExperienceProps) {
+  // Get authenticated user info from Clerk
+  const { userId, isLoaded, isSignedIn } = useAuth();
+  const router = useRouter();
+
   const [campaigns, setCampaigns] = React.useState<Campaign[]>([]);
   const [internalQuery, setInternalQuery] = React.useState('');
   const [internalPlatformFilter, setInternalPlatformFilter] = React.useState<FeedPlatformFilter>('ALL');
@@ -195,6 +200,7 @@ export function CampaignFeedExperience({
   const sentinelRef = React.useRef<HTMLDivElement | null>(null);
   const nextCursorRef = React.useRef<string | null>(null);
   const hasMoreRef = React.useRef(true);
+  const requestInFlightRef = React.useRef(false);
 
   const query = controlledQuery ?? internalQuery;
   const platformFilter = controlledPlatformFilter ?? internalPlatformFilter;
@@ -222,6 +228,8 @@ export function CampaignFeedExperience({
   }, [controlledSortMode, onSortModeChange]);
 
   const loadCampaignsPage = React.useCallback(async (reset: boolean) => {
+    if (requestInFlightRef.current) return;
+
     if (reset) {
       setIsLoading(true);
       setHasMore(true);
@@ -233,6 +241,8 @@ export function CampaignFeedExperience({
       if (!hasMoreRef.current) return;
       setIsLoadingMore(true);
     }
+
+    requestInFlightRef.current = true;
 
     try {
       const params = new URLSearchParams({
@@ -248,11 +258,27 @@ export function CampaignFeedExperience({
 
       const response = await fetch(`/api/campaigns?${params.toString()}`, { cache: 'no-store' });
       if (!response.ok) {
-        setError('Unable to load campaigns right now.');
+        let errorMessage = 'Unable to load campaigns right now.';
+        try {
+          const raw = await response.text();
+          const payload = raw.trim() ? JSON.parse(raw) as { error?: string } : {};
+          if (payload?.error) {
+            errorMessage = payload.error;
+          }
+        } catch {
+          // Ignore parse errors and fall back to default copy.
+        }
+
+        setError(errorMessage);
+        setHasMore(false);
+        hasMoreRef.current = false;
+        setNextCursor(null);
+        nextCursorRef.current = null;
         return;
       }
 
-      const data = (await response.json()) as CampaignFeedApiResponse;
+      const raw = await response.text();
+      const data = raw.trim() ? JSON.parse(raw) as CampaignFeedApiResponse : { data: [] };
       const incoming = data.data ?? [];
       const recommendation = data.recommendation ?? data.personalization;
 
@@ -288,7 +314,12 @@ export function CampaignFeedExperience({
       hasMoreRef.current = hasMoreValue;
     } catch (loadError) {
       setError(loadError instanceof Error ? loadError.message : 'Unexpected error while loading campaigns.');
+      setHasMore(false);
+      hasMoreRef.current = false;
+      setNextCursor(null);
+      nextCursorRef.current = null;
     } finally {
+      requestInFlightRef.current = false;
       setIsLoading(false);
       setIsLoadingMore(false);
     }
@@ -352,37 +383,80 @@ export function CampaignFeedExperience({
     };
   }, [filteredCampaigns]);
 
-  const joinCampaign = async (campaignId: string) => {
-    setJoiningCampaignId(campaignId);
-    setError(null);
-    setMessage(null);
+  const joinCampaign = React.useCallback(
+    async (campaignId: string) => {
+      // Check if user is authenticated
+      if (!isLoaded) {
+        return; // Still loading auth state
+      }
 
-    try {
-      const response = await fetch(`/api/campaigns/${campaignId}/join`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ distributorId }),
-      });
-
-      const data = (await response.json()) as { error?: string };
-      if (!response.ok) {
-        if (response.status === 401) {
-          setError('Sign in to join this campaign and submit clips for attribution.');
-          return;
-        }
-
-        setError(data.error ?? 'Unable to join campaign.');
+      if (!isSignedIn || !userId) {
+        // Store the campaign ID for auto-join after sign-in
+        sessionStorage.setItem('pendingJoinCampaignId', campaignId);
+        // Redirect to studio (protected route that triggers sign-in)
+        router.push('/studio');
         return;
       }
 
-      setMessage('Joined successfully. You can open the editor now.');
-      await loadCampaignsPage(true);
-    } catch (joinError) {
-      setError(joinError instanceof Error ? joinError.message : 'Unexpected error joining campaign.');
-    } finally {
-      setJoiningCampaignId(null);
+      // User is authenticated - proceed with join
+      setJoiningCampaignId(campaignId);
+      setError(null);
+      setMessage(null);
+
+      try {
+        const response = await fetch(`/api/campaigns/${campaignId}/join`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({}),
+        });
+
+        // Safely parse JSON response - handle HTML error pages
+        let data: { error?: string; data?: unknown } = {};
+        try {
+          const raw = await response.text();
+          if (raw.trim()) {
+            data = JSON.parse(raw) as { error?: string; data?: unknown };
+          }
+        } catch {
+          // Response is not valid JSON (likely HTML error page)
+          if (!response.ok) {
+            setError(`Campaign join failed (HTTP ${response.status}). Please try again.`);
+            return;
+          }
+        }
+
+        if (!response.ok) {
+          if (response.status === 401) {
+            setError('You must be signed in to join this campaign.');
+            return;
+          }
+
+          setError(data.error ?? 'Unable to join campaign.');
+          return;
+        }
+
+        setMessage('Joined successfully. Redirecting to campaign workspace...');
+        await loadCampaignsPage(true);
+        router.push(`/editor/${campaignId}?joined=1`);
+      } catch (joinError) {
+        setError(joinError instanceof Error ? joinError.message : 'Unexpected error joining campaign.');
+      } finally {
+        setJoiningCampaignId(null);
+      }
+    },
+    [isLoaded, isSignedIn, userId, router, loadCampaignsPage]
+  );
+
+  // Auto-join after sign-in: check if there's a pending campaign join on load
+  React.useEffect(() => {
+    if (isLoaded && isSignedIn && userId) {
+      const pendingCampaignId = sessionStorage.getItem('pendingJoinCampaignId');
+      if (pendingCampaignId) {
+        sessionStorage.removeItem('pendingJoinCampaignId');
+        void joinCampaign(pendingCampaignId);
+      }
     }
-  };
+  }, [isLoaded, isSignedIn, userId, joinCampaign]);
 
   return (
     <div className="space-y-8">

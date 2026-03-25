@@ -1,7 +1,10 @@
-const paystackBaseUrl = 'https://api.paystack.co';
+import { isQueueEnabled } from '@/server/queue/runtime';
 
-if (!process.env.PAYSTACK_SECRET_KEY) {
-    throw new Error('PAYSTACK_SECRET_KEY is required.');
+const paystackBaseUrl = 'https://api.paystack.co';
+const paystackKey = process.env.PAYSTACK_SECRET_KEY;
+
+if (!paystackKey && isQueueEnabled()) {
+    throw new Error('PAYSTACK_SECRET_KEY is required in production.');
 }
 
 async function paystackRequest<T>(path: string, init?: RequestInit): Promise<T> {

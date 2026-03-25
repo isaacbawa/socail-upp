@@ -5,10 +5,12 @@ import { stripe } from '@/server/payments/stripe';
 import { initializePaystackPayment } from '@/server/payments/paystack';
 import {
     activateCampaignByAdmin,
+    activateCampaignIfPaid,
     createPaymentRecord,
     getCampaignById,
     upsertAuthedUser,
 } from '@/server/repositories/platform-repository';
+import { isQueueEnabled } from '@/server/queue/runtime';
 
 const initializePaymentSchema = z.object({
     campaignId: z.string().min(3),
@@ -59,6 +61,26 @@ export async function POST(request: Request) {
 
     if (campaign.ownerId !== owner.id) {
         return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+    }
+
+    // In development mode (QUEUE_ENABLED=0), bypass payment and activate directly
+    const isDevMode = !isQueueEnabled();
+    if (isDevMode) {
+        try {
+            const activatedCampaign = await activateCampaignIfPaid(campaign.id);
+            return NextResponse.json({
+                data: {
+                    provider: 'DEV_BYPASS',
+                    checkoutUrl: null,
+                    reference: null,
+                    activated: true,
+                    campaign: activatedCampaign,
+                },
+            });
+        } catch (err) {
+            const errorMessage = err instanceof Error ? err.message : 'Failed to activate campaign';
+            return NextResponse.json({ error: errorMessage }, { status: 400 });
+        }
     }
 
     const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? 'http://localhost:9002';
@@ -152,3 +174,4 @@ export async function POST(request: Request) {
         },
     });
 }
+

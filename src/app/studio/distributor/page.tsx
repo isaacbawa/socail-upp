@@ -1,12 +1,17 @@
 "use client";
 
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import { DashboardLayout } from '@/components/layout/DashboardLayout';
 import { CampaignFeedExperience } from '@/components/feed/CampaignFeedExperience';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 
 export default function DistributorStudioPage() {
+    const searchParams = useSearchParams();
+    const status = searchParams.get('status');
+    const campaign = searchParams.get('campaign');
+
     return (
         <DashboardLayout roleOverride="DISTRIBUTOR">
             <div className="space-y-6">
@@ -19,6 +24,14 @@ export default function DistributorStudioPage() {
                         <Button className="bg-[#19B0DD] text-white hover:bg-[#19B0DD]/90">Open Full Feed</Button>
                     </Link>
                 </div>
+
+                {status === 'submitted' ? (
+                    <Card className="border-emerald-500/30 bg-emerald-500/10">
+                        <CardContent className="py-3 text-sm text-emerald-200">
+                            Submission recorded successfully{campaign ? ` for campaign ${campaign}.` : '.'}
+                        </CardContent>
+                    </Card>
+                ) : null}
 
                 <Card className="border-[#19B0DD]/15 bg-[#0F1D4A]/50">
                     <CardHeader>

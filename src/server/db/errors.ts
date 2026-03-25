@@ -28,3 +28,11 @@ export function hasPostgresErrorCode(error: unknown, code: string): boolean {
 export function isMissingRelationError(error: unknown): boolean {
     return hasPostgresErrorCode(error, '42P01');
 }
+
+export function isMissingColumnError(error: unknown): boolean {
+    return hasPostgresErrorCode(error, '42703');
+}
+
+export function isMissingSchemaError(error: unknown): boolean {
+    return isMissingRelationError(error) || isMissingColumnError(error);
+}

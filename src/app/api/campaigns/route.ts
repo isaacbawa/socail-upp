@@ -7,7 +7,7 @@ import {
     listCampaignFeedPage,
     upsertAuthedUser,
 } from '@/server/repositories/platform-repository';
-import { isMissingRelationError } from '@/server/db/errors';
+import { isMissingSchemaError } from '@/server/db/errors';
 import { DISTRIBUTOR_PAYOUT, PRICING_TIERS, calculateCampaignTotalGHS } from '@/lib/pricing';
 
 export async function GET(request: NextRequest) {
@@ -57,9 +57,10 @@ export async function GET(request: NextRequest) {
             personalization: feedPage.recommendation,
         });
     } catch (error) {
-        if (isMissingRelationError(error)) {
-            console.warn('[api/campaigns] Database schema missing required relation. Returning empty feed.');
+        if (isMissingSchemaError(error)) {
+            console.warn('[api/campaigns] Database schema is out of date. Returning non-retrying feed payload.');
             return NextResponse.json({
+                error: 'Database schema is not initialized or is out of date. Run migrations and retry.',
                 data: [],
                 page: {
                     hasMore: false,
@@ -81,7 +82,7 @@ export async function GET(request: NextRequest) {
                     reasons: {},
                     confidence: {},
                 },
-            });
+            }, { status: 503 });
         }
 
         throw error;
@@ -132,7 +133,7 @@ export async function POST(request: NextRequest) {
 
         return NextResponse.json({ data: campaign }, { status: 201 });
     } catch (error) {
-        if (isMissingRelationError(error)) {
+        if (isMissingSchemaError(error)) {
             return NextResponse.json(
                 { error: 'Database schema is not initialized. Run migrations and retry.' },
                 { status: 503 },

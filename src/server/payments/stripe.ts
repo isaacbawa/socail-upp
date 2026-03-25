@@ -1,9 +1,14 @@
 import Stripe from 'stripe';
+import { isQueueEnabled } from '@/server/queue/runtime';
 
-if (!process.env.STRIPE_SECRET_KEY) {
-    throw new Error('STRIPE_SECRET_KEY is required.');
-}
+const stripeKey = process.env.STRIPE_SECRET_KEY;
 
-export const stripe = new Stripe(process.env.STRIPE_SECRET_KEY, {
-    apiVersion: '2025-08-27.basil',
-});
+export const stripe = stripeKey
+    ? new Stripe(stripeKey, {
+        apiVersion: '2025-08-27.basil',
+    })
+    : (isQueueEnabled()
+        ? (() => {
+            throw new Error('STRIPE_SECRET_KEY is required in production.');
+        })()
+        : null) as any;

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { auth } from '@clerk/nextjs/server';
 import { JOB_NAMES, trackingSchedulerQueue } from '@/server/queue/queues';
+import { isQueueEnabled } from '@/server/queue/runtime';
 
 function isValidCronSecret(request: Request): boolean {
     const expected = process.env.INTERNAL_CRON_SECRET;
@@ -15,6 +16,13 @@ export async function POST(request: Request) {
 
     if (!userId && !isValidCronSecret(request)) {
         return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+
+    if (!isQueueEnabled()) {
+        return NextResponse.json(
+            { error: 'Queue orchestration is disabled in this environment.' },
+            { status: 503 },
+        );
     }
 
     const now = new Date();

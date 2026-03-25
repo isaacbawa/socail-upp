@@ -1,6 +1,8 @@
 "use client";
 
 import React, { useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { useAuth } from '@clerk/nextjs';
 import { DashboardLayout } from '@/components/layout/DashboardLayout';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -19,7 +21,10 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 import type { Campaign } from '@/types';
 
 export default function EditorPage({ params }: { params: { id: string } }) {
-  const distributorId = 'dist_demo_1';
+  // Get authenticated user info
+  const { userId, isLoaded, isSignedIn } = useAuth();
+  const router = useRouter();
+
   const [campaign, setCampaign] = useState<Campaign | null>(null);
   const [loadingCampaign, setLoadingCampaign] = useState(true);
 
@@ -53,13 +58,20 @@ export default function EditorPage({ params }: { params: { id: string } }) {
           setError('Campaign not found.');
           return;
         }
-        const data = (await response.json()) as { data: Campaign };
+        const raw = await response.text();
+        const data = raw.trim() ? JSON.parse(raw) as { data?: Campaign } : { data: null };
+
+        if (!data.data) {
+          setError('Campaign not found.');
+          return;
+        }
+
         setCampaign(data.data);
         const refs = data.data.contentAssets?.length
           ? data.data.contentAssets.map((asset) => ({
-              ref: asset.mediaRef,
-              label: asset.fileName,
-            }))
+            ref: asset.mediaRef,
+            label: asset.fileName,
+          }))
           : [{ ref: data.data.contentUrl, label: 'Campaign source' }];
         const uniqueRefs = refs.filter((value, index, array) => value.ref && array.findIndex((item) => item.ref === value.ref) === index);
 
@@ -68,7 +80,8 @@ export default function EditorPage({ params }: { params: { id: string } }) {
           if (!accessResponse.ok) {
             return { ref: asset.ref, url: asset.ref, label: asset.label };
           }
-          const accessBody = await accessResponse.json() as { data?: { url?: string } };
+          const accessRaw = await accessResponse.text();
+          const accessBody = accessRaw.trim() ? JSON.parse(accessRaw) as { data?: { url?: string } } : {};
           return {
             ref: asset.ref,
             url: accessBody.data?.url ?? asset.ref,
@@ -95,6 +108,13 @@ export default function EditorPage({ params }: { params: { id: string } }) {
   }, [campaign, platform]);
 
   const createClip = async () => {
+    // Require authentication
+    if (!isLoaded || !isSignedIn) {
+      setError('Sign in as a distributor to create clips for this campaign.');
+      router.push('/studio');
+      return;
+    }
+
     if (!campaign) return;
     setIsCreatingClip(true);
     setMessage(null);
@@ -110,7 +130,6 @@ export default function EditorPage({ params }: { params: { id: string } }) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          distributorId,
           sourceContentUrl: selectedSourceRef || sourceUrl,
           clipUrl: generatedClipUrl || clipUrl,
           durationSeconds: generatedDuration || durationSeconds,
@@ -124,7 +143,8 @@ export default function EditorPage({ params }: { params: { id: string } }) {
         }),
       });
 
-      const data = (await response.json()) as { data?: { id: string }; error?: string };
+      const raw = await response.text();
+      const data = raw.trim() ? JSON.parse(raw) as { data?: { id: string }; error?: string } : {};
       if (!response.ok || !data.data) {
         setError(data.error ?? 'Failed to create clip asset.');
         return;
@@ -142,6 +162,13 @@ export default function EditorPage({ params }: { params: { id: string } }) {
   };
 
   const submitPost = async () => {
+    // Require authentication
+    if (!isLoaded || !isSignedIn) {
+      setError('Sign in as a distributor to submit your post URL.');
+      router.push('/studio');
+      return;
+    }
+
     if (!campaign || !clipAssetId) return;
     setIsSubmittingPost(true);
     setMessage(null);
@@ -152,20 +179,21 @@ export default function EditorPage({ params }: { params: { id: string } }) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          distributorId,
           clipAssetId,
           platform,
           postUrl,
         }),
       });
 
-      const data = (await response.json()) as { error?: string };
+      const raw = await response.text();
+      const data = raw.trim() ? JSON.parse(raw) as { error?: string } : {};
       if (!response.ok) {
         setError(data.error ?? 'Submission failed.');
         return;
       }
 
-      setMessage('Post submitted and attributed successfully.');
+      setMessage('Post submitted and attributed successfully. Redirecting to Studio...');
+      router.push(`/studio/distributor?campaign=${campaign.id}&status=submitted`);
     } catch (error) {
       setError(error instanceof Error ? error.message : 'Unexpected submission error.');
     } finally {
@@ -335,8 +363,12 @@ export default function EditorPage({ params }: { params: { id: string } }) {
               </div>
 
               <div className="flex flex-wrap gap-2">
-                <Button onClick={createClip} disabled={isCreatingClip} className="bg-[#19B0DD] hover:bg-[#19B0DD]/90 text-white">
-                  {isCreatingClip ? 'Creating clip...' : 'Create Clip Asset'}
+                <Button
+                  onClick={createClip}
+                  disabled={isCreatingClip || !isLoaded || !isSignedIn}
+                  className="bg-[#19B0DD] hover:bg-[#19B0DD]/90 text-white"
+                >
+                  {!isLoaded ? 'Checking account...' : !isSignedIn ? 'Sign in to create clip' : isCreatingClip ? 'Creating clip...' : 'Create Clip Asset'}
                 </Button>
                 <Badge className="bg-[#0F1D4A] text-gray-200 border border-[#19B0DD]/20">
                   Clip Asset ID: {clipAssetId ?? 'not created'}
@@ -353,11 +385,11 @@ export default function EditorPage({ params }: { params: { id: string } }) {
                 />
                 <Button
                   onClick={submitPost}
-                  disabled={!clipAssetId || isSubmittingPost}
+                  disabled={!clipAssetId || isSubmittingPost || !isLoaded || !isSignedIn}
                   className="bg-white text-[#0F1D4A] hover:bg-gray-200"
                 >
                   <Send className="w-4 h-4 mr-2" />
-                  {isSubmittingPost ? 'Submitting...' : 'Submit Post URL'}
+                  {!isLoaded ? 'Checking account...' : !isSignedIn ? 'Sign in to submit' : isSubmittingPost ? 'Submitting...' : 'Submit Post URL'}
                 </Button>
               </div>
             </CardContent>

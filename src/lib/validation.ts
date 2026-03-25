@@ -83,12 +83,9 @@ export const createCampaignSchema = z.object({
     }
 });
 
-export const joinCampaignSchema = z.object({
-    distributorId: z.string().min(2),
-});
+export const joinCampaignSchema = z.object({}).strict();
 
 export const createClipSchema = z.object({
-    distributorId: z.string().min(2),
     sourceContentUrl: z.string().min(1).optional(),
     clipUrl: z.string().url(),
     durationSeconds: z.number().int().min(5).max(180),
@@ -99,7 +96,6 @@ export const createClipSchema = z.object({
 });
 
 export const submitPostSchema = z.object({
-    distributorId: z.string().min(2),
     clipAssetId: z.string().min(2),
     platform: platformSchema,
     postUrl: z.string().url(),

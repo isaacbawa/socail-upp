@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useMemo, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { useSearchParams } from 'next/navigation';
 import { DashboardLayout } from '@/components/layout/DashboardLayout';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -51,6 +52,7 @@ function formatBytes(value: number) {
 
 export default function NewCampaignPage() {
     const searchParams = useSearchParams();
+    const router = useRouter();
     const [title, setTitle] = useState('');
     const [description, setDescription] = useState('');
     const [pricingTier, setPricingTier] = useState<PricingTierId>('TIER_1');
@@ -90,7 +92,8 @@ export default function NewCampaignPage() {
         setIsLoadingDrive(true);
         try {
             const response = await fetch('/api/google-drive/connection?returnTo=%2Fowner%2Fcampaigns%2Fnew', { cache: 'no-store' });
-            const body = await response.json() as { data?: DriveConnectionState; error?: string };
+            const raw = await response.text();
+            const body = raw.trim() ? JSON.parse(raw) as { data?: DriveConnectionState; error?: string } : {};
             if (!response.ok || !body.data) throw new Error(body.error ?? 'Failed to load Google Drive connection.');
             setDriveConnection(body.data);
             setSelectedFolderId((current) => current || body.data?.appFolder?.id || '');
@@ -120,7 +123,8 @@ export default function NewCampaignPage() {
         const loadRole = async () => {
             const response = await fetch('/api/studio/role');
             if (!response.ok) return;
-            const body = await response.json() as { data?: { role?: 'OWNER' | 'DISTRIBUTOR' | 'ADMIN' } };
+            const raw = await response.text();
+            const body = raw.trim() ? JSON.parse(raw) as { data?: { role?: 'OWNER' | 'DISTRIBUTOR' | 'ADMIN' } } : {};
             setIsAdminUser(body.data?.role === 'ADMIN');
         };
         void loadRole();
@@ -143,7 +147,8 @@ export default function NewCampaignPage() {
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ name: newFolderName.trim() || title.trim() || 'Campaign Assets', parentId: driveConnection?.appFolder?.id }),
             });
-            const body = await response.json() as { data?: DriveFolder; error?: string };
+            const raw = await response.text();
+            const body = raw.trim() ? JSON.parse(raw) as { data?: DriveFolder; error?: string } : {};
             if (!response.ok || !body.data) throw new Error(body.error ?? 'Failed to create folder.');
             setDriveConnection((current) => current ? {
                 ...current,
@@ -164,17 +169,49 @@ export default function NewCampaignPage() {
         if (!driveConnection?.connected) throw new Error('Connect Google Drive before uploading clips.');
         if (selectedFiles.length === 0) throw new Error('Choose at least one clip file to upload.');
         setIsUploadingAssets(true);
+        setError(null);
         try {
-            const formData = new FormData();
-            if (selectedFolder?.id) formData.append('folderId', selectedFolder.id);
-            selectedFiles.forEach((file) => formData.append('files', file));
-            const response = await fetch('/api/media/upload', { method: 'POST', body: formData });
-            const body = await response.json() as { data?: { uploaded?: UploadedDriveAsset[] }; error?: string };
-            const uploaded = body.data?.uploaded ?? [];
-            if (!response.ok || uploaded.length === 0) throw new Error(body.error ?? 'Failed to upload files to Google Drive.');
+            const uploaded: UploadedDriveAsset[] = [];
+
+            for (const file of selectedFiles) {
+                const params = new URLSearchParams({
+                    fileName: file.name,
+                    contentType: file.type || 'application/octet-stream',
+                });
+
+                if (selectedFolder?.id) {
+                    params.set('folderId', selectedFolder.id);
+                }
+
+                const response = await fetch(`/api/media/upload?${params.toString()}`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': file.type || 'application/octet-stream',
+                        'X-Upload-Mode': 'raw',
+                    },
+                    body: file,
+                });
+
+                const raw = await response.text();
+                const body = raw.trim()
+                    ? JSON.parse(raw) as { data?: { uploaded?: UploadedDriveAsset[] }; error?: string }
+                    : {};
+
+                const singleUploaded = body.data?.uploaded ?? [];
+                if (!response.ok || singleUploaded.length === 0) {
+                    throw new Error(body.error ?? `Failed to upload ${file.name}.`);
+                }
+
+                uploaded.push(...singleUploaded);
+            }
+
             setUploadedAssets(uploaded);
             setMessage(`Uploaded ${uploaded.length} clip${uploaded.length === 1 ? '' : 's'} to Google Drive.`);
             return uploaded;
+        } catch (err) {
+            const message = err instanceof Error ? err.message : 'Failed to upload files to Google Drive.';
+            setError(message);
+            return [] as UploadedDriveAsset[];
         } finally {
             setIsUploadingAssets(false);
         }
@@ -192,6 +229,9 @@ export default function NewCampaignPage() {
         setError(null);
         try {
             const assets = await ensureUploadedAssets();
+            if (assets.length === 0) {
+                throw new Error('Upload at least one clip before creating a campaign.');
+            }
             const response = await fetch('/api/campaigns', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
@@ -228,6 +268,9 @@ export default function NewCampaignPage() {
             if (!response.ok || !body.data) throw new Error(body.error ?? 'Failed to create campaign.');
             setCampaignId(body.data.id);
             setMessage(isAdminUser ? 'Campaign created with Google Drive assets. Activate when ready.' : 'Campaign created with Google Drive assets. Continue with payment to activate.');
+            if (isAdminUser) {
+                router.push(`/studio/creator?campaign=${body.data.id}&status=draft-created`);
+            }
         } catch (err) {
             setError(err instanceof Error ? err.message : 'Unexpected campaign creation error.');
         } finally {
@@ -247,7 +290,11 @@ export default function NewCampaignPage() {
             const raw = await response.text();
             const body = raw.trim() ? JSON.parse(raw) as { error?: string; data?: { checkoutUrl?: string | null; activated?: boolean } } : {};
             if (!response.ok) throw new Error(body.error ?? 'Activation failed.');
-            if (body.data?.activated) return setMessage('Campaign activated successfully.');
+            if (body.data?.activated) {
+                setMessage('Campaign activated successfully. Redirecting to Studio...');
+                router.push(`/studio/creator?campaign=${campaignId}&status=activated`);
+                return;
+            }
             if (!body.data?.checkoutUrl) throw new Error('Payment initialization returned no checkout URL.');
             window.location.href = body.data.checkoutUrl;
         } catch (err) {

@@ -2,6 +2,7 @@
 
 import React from 'react';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import { DashboardLayout } from '@/components/layout/DashboardLayout';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -14,6 +15,9 @@ type Stats = {
 };
 
 export default function CreatorStudioPage() {
+    const searchParams = useSearchParams();
+    const status = searchParams.get('status');
+    const campaign = searchParams.get('campaign');
     const [stats, setStats] = React.useState<Stats>({
         activeCampaigns: 0,
         totalSubmissions: 0,
@@ -24,7 +28,8 @@ export default function CreatorStudioPage() {
         const load = async () => {
             const response = await fetch('/api/stats', { cache: 'no-store' });
             if (!response.ok) return;
-            const data = (await response.json()) as { data: Stats };
+            const raw = await response.text();
+            const data = raw.trim() ? JSON.parse(raw) as { data: Stats } : { data: { submissionsCount: 0, totalViews: 0, avgViews: 0 } };
             setStats(data.data);
         };
 
@@ -43,6 +48,22 @@ export default function CreatorStudioPage() {
                         <Button className="bg-[#19B0DD] text-white hover:bg-[#19B0DD]/90">Create Campaign</Button>
                     </Link>
                 </div>
+
+                {status === 'activated' ? (
+                    <Card className="border-emerald-500/30 bg-emerald-500/10">
+                        <CardContent className="py-3 text-sm text-emerald-200">
+                            Campaign activated successfully{campaign ? ` (${campaign}).` : '.'}
+                        </CardContent>
+                    </Card>
+                ) : null}
+
+                {status === 'draft-created' ? (
+                    <Card className="border-[#19B0DD]/30 bg-[#19B0DD]/10">
+                        <CardContent className="py-3 text-sm text-[#bde6f4]">
+                            Campaign draft created successfully{campaign ? ` (${campaign}).` : '.'}
+                        </CardContent>
+                    </Card>
+                ) : null}
 
                 <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
                     <Card className="border-[#19B0DD]/15 bg-[#0F1D4A]/50">

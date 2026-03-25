@@ -23,7 +23,8 @@ export default function SelectRolePage() {
             });
 
             if (!response.ok) {
-                const data = (await response.json()) as { error?: string };
+                const raw = await response.text();
+                const data = raw.trim() ? JSON.parse(raw) as { error?: string } : {};
                 setError(data.error ?? 'Unable to set account type.');
                 return;
             }
